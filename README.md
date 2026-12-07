@@ -1,66 +1,65 @@
-# C# Dev Tools 1.17.2: remaining theory result bugs
+# C# Dev Tools 1.17.7: non-literal InlineData reproduction
 
-Standalone .NET 10 / Microsoft.Testing.Platform reproduction with **24 passing test cases**. The only direct package dependency is xunit.v3 4.0.3, which brings Microsoft.Testing.Platform 2.5.2 transitively.
+Standalone .NET 10 / Microsoft.Testing.Platform solution with **40 passing test cases**. The only direct package dependency is xunit.v3 4.0.3, which brings Microsoft.Testing.Platform 2.5.2 transitively.
 
-The original fact, short-string theory, and six long-URL cases are controls. Five additional theories reproduce the remaining case-identity and reconciliation problems.
+**TestRunnerTests.cs** retains the previous 24 cases as controls. **NonLiteralArgumentTests.cs** adds 16 cases using generic enums, constants, classes, and arrays defined in this reproduction.
 
 ## Reproduce in VS Code
 
-1. Install the .NET 10 SDK and C# Dev Tools (jakubkozera.csharp-dev-tools) **1.17.2**.
+1. Install the .NET 10 SDK and C# Dev Tools (jakubkozera.csharp-dev-tools) **1.17.7**.
 2. Open this folder as a separate VS Code workspace and select CSharpDevToolsTestRunnerBug.sln if prompted.
-3. Run **dotnet test --output Detailed** from this folder to restore and build. All **24** tests pass, with zero failed and zero skipped.
-4. Refresh C# Dev Tools Test Explorer. Select **Run C# Tests** (standard mode) and the **Project > Namespace > Class** grouping. MTP is enabled by global.json and UseMicrosoftTestingPlatformRunner in the project.
-5. Run all tests. The 1.17.2 code produces **22** extension console results and **17** green case rows, despite 24 actual passing executions.
-6. Refresh Test Explorer again before testing individual rows, to restore the original source labels. Run the cases listed below; they report:
+3. Run **dotnet test** from this folder to restore and build. All **40** cases pass.
+4. Refresh Test Explorer. Choose **Run C# Tests** in standard mode with **Project > Namespace > Class** grouping. MTP is enabled by global.json and UseMicrosoftTestingPlatformRunner in the project.
+5. Run all tests. The 24 original control cases receive results. The 16 original rows under **NonLiteralArgumentTests** remain unmarked; the extension adds 16 green runtime-generated rows instead.
+6. Run any original NonLiteralArgumentTests row individually. Choose a label containing source expressions such as OperationKind.Create, ExampleResponseCodes.Ok, typeof(ExampleEntity), or new[] { 1, 2 }. It reports:
 
 ~~~text
-No test results received - test may have been skipped or failed to execute
+Could not uniquely identify this test case in the runner results. Run the entire theory for details.
 ~~~
 
-These counts and selections were verified by replaying the installed extension's unchanged parser, streaming-result callbacks, and controller methods against captured CLI output and an in-memory Project > Namespace > Class > Method > Case tree. The VS Code UI was not automated.
+Generated runtime rows have evaluated labels such as operation: Create or statusCode: 200. Selecting one of those does not exercise the failing source-expression path.
 
 ## Cases
 
-Row numbers refer to InlineData declaration order within each theory:
+Every original row in these five theories reproduces the error:
 
-| Method | Cases | Unchecked rows after Run All | Individual rows that fail to report a result |
+| Method | Cases | Source representation | Runtime representation |
 | --- | --- | --- | --- |
-| Fact_Passes | 1 | None | None |
-| Theory_Passes | 2 | None | None |
-| Theory_LongUrlArguments_Passes | 6 | None | None |
-| Theory_EmptyAndWhitespaceArguments_Passes | 3 | 3 | 2, 3 |
-| Theory_UrlSchemeArguments_Passes | 3 | 2 | 1, 2 |
-| Theory_VerbatimPathArguments_Passes | 2 | 2 | 2 |
-| Theory_VerbatimRegexArguments_Passes | 2 | 2 | 2 |
-| Theory_JsonArgumentsWithSharedPrefix_Passes | 5 | 2, 4, 5 | 1, 3, 4, 5 |
+| EnumArguments_Passes | 3 | OperationKind.Create / Move / Delete | Create / Move / Delete |
+| ConstArguments_Passes | 2 | ExampleResponseCodes.Ok / Unavailable | 200 / 503 |
+| EnumAndConstArguments_Passes | 4 | ResultStatus.Success, ExampleResponseCodes.Ok, etc. | Success, 200, etc. |
+| TypeArguments_Passes | 2 | typeof(ExampleEntity), typeof(OtherExampleEntity) | typeof with fully qualified class names |
+| ArrayArguments_Passes | 5 | new int[] { } and new[] { 1, 2 }, alongside int/bool arguments | [] and [1, 2] |
+| New cases | 16 | Original rows remain unmatched | Passing runtime rows are added |
+| Previous controls | 24 | Strings, raw/verbatim literals, whitespace, URLs, and JSON | All source rows match in 1.17.7 |
 
-Run All can assign a result to the wrong row and replace that row's label. This is why the individual-run check starts with a refresh.
-
-UrlCaseOrderer preserves the earlier long-URL theory's execution order, **2, 6, 4, 1, 3, 5**. Those six cases now match successfully in 1.17.2 and remain as controls. The new theories use generic example.com URLs, paths, and JSON data.
+The test assertions are simple and passing. OperationKind, ResultStatus, ExampleResponseCodes, ExampleEntity, and OtherExampleEntity are all declared in NonLiteralArgumentTests.cs.
 
 ## Terminal verification
 
 Run from this folder:
 
 ~~~powershell
-dotnet test --output Detailed
+dotnet test
 ~~~
 
-Verified summary: **total 24, succeeded 24, failed 0, skipped 0**.
+Expected: **total 40, succeeded 40, failed 0, skipped 0**.
 
-For example, run only the empty/whitespace theory with:
+To capture the same structured results used by the extension:
 
 ~~~powershell
-dotnet test --project CSharpDevToolsTestRunnerBug.Tests/CSharpDevToolsTestRunnerBug.Tests.csproj --no-build --no-restore --filter "FullyQualifiedName=CSharpDevToolsTestRunnerBug.Tests.TestRunnerTests.Theory_EmptyAndWhitespaceArguments_Passes" --output Detailed
+dotnet test --output Detailed --pre-enumerate-theories off --print-max-string-length 0 --report-xunit-ctrf --report-xunit-ctrf-filename v1177-repro-results.json --results-directory TestResults
 ~~~
 
-All three underlying cases pass. The extension's individual-case error comes from selecting the returned results.
+The report contains **40 passing results with 40 distinct runtime IDs**. The errors shown by individual source-row selection originate in the extension's matching logic.
 
-## Remaining defects
+## Verification scope and expected fix
 
-1. **Display-name deduplication:** JSON cases 3, 4, and 5 have the same truncated runtime display name. The runner keeps only one result per fullName, reducing 24 executions to 22 result records.
-2. **Destructive normalization:** empty strings and three spaces become identical. Protocol-relative and HTTPS URLs also become identical when the URL scheme is removed. The JSON truncation fallback can match more than one distinct payload.
-3. **C# literal representation:** discovered verbatim literals keep their source @ prefix, while xUnit reports evaluated strings with escaped backslashes. Comparing source syntax with formatted values fails to match those cases.
-4. **Recursive reconciliation:** applyResultsToChildren drops the handled-results set when descending into namespace/class nodes. Its positional fallback can then assign an unmatched result to an already green row, leaving the intended case unchecked.
+Actual CLI execution and replay of the installed 1.17.7 discovery, CTRF parser, and controller methods were checked. The replay produced 24 matched original rows, 16 unmatched original rows, and 16 green fallback runtime rows. Each of the 16 original rows also emitted the exact error above through the individual-run handler. The VS Code UI itself was not automated.
 
-The relevant matching and reconciliation methods remain unchanged from 1.16.4. Correct behavior is **24** results attached to the appropriate cases, with every case also passing individually. Result tracking should use stable case identities and preserve actual argument values.
+The matcher compares unresolved C# source expression text with formatted runtime values. Reliable matching needs semantic argument resolution or a discovery-to-runtime case identity association. Correct behavior is 40 original source rows receiving their actual passing results, with each original row also passing when run individually.
+## Duplicated entries after Run All
+
+The affected class displays two representations of each of its 16 cases: the original source-expression row remains unreported, and an additional runtime-value row is green. For example, EnumArguments_Passes(OperationKind.Create) and EnumArguments_Passes(operation: Create) describe the same execution.
+
+Thus the class has 32 visible case rows while its description says 16 tests. The whole solution has 56 case entries for 40 actual tests. The 40/40 counter reflects passing executions; the original hollow rows have no attached result. The native runner skips zero tests.

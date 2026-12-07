@@ -46,7 +46,7 @@ public class TestRunnerTests
     #region Long URL argument reporting
 
     // These six rows reproduced the 1.16.3 truncation bug.
-    // They match successfully in 1.17.2 and remain as regression controls.
+    // They match successfully in 1.17.7 and remain as regression controls.
     [Theory]
     [InlineData("https://sample.example.com{1}/tutorial-navigator.html")] // Case 1: 53 characters.
     [InlineData("https://sample.example.com{1}{2}/tutorial-navigator.html")] // Case 2: 56 characters.
@@ -144,8 +144,8 @@ public class TestRunnerTests
 
     #region Colliding JSON display names
 
-    // Cases 3, 4, and 5 produce the same truncated runtime display name.
-    // Case 2 also exposes whitespace removal in the truncation matcher.
+    // These rows cover the earlier truncated JSON display-name collision.
+    // All five now match in 1.17.7 using the complete structured report.
     [Theory]
     [InlineData("""{"type":"example.object.created","data":{"path":123,"user":{"id":"user"}}}""")] // Case 1.
     [InlineData("""{"type":"example.object.created","data":{"path":" ","user":{"id":"user"}}}""")] // Case 2.
